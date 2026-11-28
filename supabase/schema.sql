@@ -1,9 +1,13 @@
--- Fetcher schema: canonical product records plus many-to-one identifiers.
+-- Fetcher schema: canonical product records plus many-to-one identifiers and stock snapshots.
 create extension if not exists pgcrypto;
 
 create table if not exists public.products (
   id uuid primary key default gen_random_uuid(),
   item_name text,
+  item_class text,
+  net_mrp numeric(14,4),
+  category text,
+  product_group text,
   cost numeric(14,4),
   unit text,
   source text,
@@ -11,6 +15,12 @@ create table if not exists public.products (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Additive migration for projects that already created the earlier schema.
+alter table public.products add column if not exists item_class text;
+alter table public.products add column if not exists net_mrp numeric(14,4);
+alter table public.products add column if not exists category text;
+alter table public.products add column if not exists product_group text;
 
 create table if not exists public.product_identifiers (
   id bigint generated always as identity primary key,
@@ -26,6 +36,18 @@ create index if not exists idx_product_identifiers_lookup
   on public.product_identifiers(identifier_type, normalized_value);
 create index if not exists idx_products_name
   on public.products using gin (to_tsvector('simple', coalesce(item_name,'')));
+
+-- Current stock is kept separately from product master data.
+create table if not exists public.inventory_snapshot (
+  id bigint generated always as identity primary key,
+  product_id uuid not null references public.products(id) on delete cascade,
+  branch_id text not null default 'DEFAULT',
+  system_stock numeric(18,4) not null,
+  source text,
+  snapshot_at timestamptz not null default now(),
+  unique(product_id, branch_id)
+);
+create index if not exists idx_inventory_snapshot_branch on public.inventory_snapshot(branch_id);
 
 create table if not exists public.import_jobs (
   id uuid primary key default gen_random_uuid(),
@@ -50,8 +72,8 @@ create table if not exists public.import_errors (
   created_at timestamptz not null default now()
 );
 
--- Keep direct client access disabled. Worker uses service-role credentials.
 alter table public.products enable row level security;
 alter table public.product_identifiers enable row level security;
+alter table public.inventory_snapshot enable row level security;
 alter table public.import_jobs enable row level security;
 alter table public.import_errors enable row level security;
