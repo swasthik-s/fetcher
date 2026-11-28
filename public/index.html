@@ -13,18 +13,22 @@
 <div class="eyebrow">MASTER DATA IMPORT</div><h1>Bring your product data<br>into one place.</h1><p>Upload CSV or Excel exports. Fetcher maps identifiers and consolidates products in Supabase.</p>
 <section class="panel">
 <div class="row">
-<div class="field"><label for="token">ADMIN TOKEN</label><input id="token" type="password" placeholder="Paste Worker admin token" autocomplete="off"></div>
+<div class="field"><label for="token">ACCESS CODE</label><input id="token" type="password" placeholder="Enter access code" autocomplete="off" inputmode="numeric"></div>
+<div class="field" style="max-width:190px;justify-content:end"><label>DATABASE STATUS</label><div id="dbStatus" style="padding:12px 13px;border:1px solid var(--line);border-radius:10px;color:var(--muted);background:#0a111b">● Not checked</div></div>
+<button id="checkDb" type="button" style="align-self:end;background:#263b4b;color:var(--text)">Check connection</button>
 <div class="field" style="max-width:230px"><label for="source">DATA SOURCE</label><select id="source"><option value="ITEM_MASTER">Item master</option><option value="SCALE_PLU">Scale PLU list</option><option value="INVENTORY">Inventory export</option></select></div>
 </div>
 <div class="drop" id="drop"><strong>Drop your file here</strong><small>or choose a CSV / XLSX / XLS file · CSV recommended for very large files</small><div style="margin-top:17px"><button id="choose">Choose file</button><input id="file" type="file" accept=".csv,.xlsx,.xls" hidden></div><div id="filename" class="status">No file selected</div></div>
 <div class="actions"><small id="rows" style="color:var(--muted)">Ready for import · batches of 250 rows</small><button id="upload" disabled>Upload to Supabase ↗</button></div>
-<div class="meter"><span id="progress"></span></div><div id="status" class="status" role="status">Connect to your Worker, select a file and upload.</div>
+<div class="meter"><span id="progress"></span></div><div id="status" class="status" role="status">Check the database connection, select a file and upload.</div>
 <div class="stats"><div class="stat"><b id="received">0</b><span>ROWS SENT</span></div><div class="stat"><b id="inserted">0</b><span>NEW PRODUCTS</span></div><div class="stat"><b id="updated">0</b><span>UPDATED</span></div><div class="stat"><b id="errors">0</b><span>ROW ERRORS</span></div></div>
 </section>
 <p class="foot">Supabase credentials remain server-side. Never paste a Supabase service-role key into this page.</p>
 </main>
 <script>
 const $=id=>document.getElementById(id);let workbookRows=[],fileName='';
+async function checkDatabase(){const code=$('token').value.trim();const badge=$('dbStatus');if(!code){badge.textContent='● Enter access code';badge.style.color='var(--danger)';return}badge.textContent='● Checking…';badge.style.color='var(--muted)';try{const res=await fetch('/api/health',{headers:{'Authorization':'Bearer '+code}});const data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'Connection failed');badge.textContent='● Connected to Supabase';badge.style.color='var(--accent)';}catch(err){badge.textContent='● Not connected';badge.style.color='var(--danger)';setStatus(err.message,true)}}
+$('checkDb').onclick=checkDatabase;
 function setStatus(message,error=false){$('status').textContent=message;$('status').className='status'+(error?' error':'')}
 function parseFile(file){fileName=file.name;$('filename').textContent=file.name;$('upload').disabled=true;const reader=new FileReader();reader.onload=e=>{try{let rows;if(file.name.toLowerCase().endsWith('.csv')){const wb=XLSX.read(e.target.result,{type:'string',raw:true});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false});}else{const wb=XLSX.read(e.target.result,{type:'array',raw:false});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false});}workbookRows=rows;$('rows').textContent=rows.length.toLocaleString()+' data rows detected';$('upload').disabled=!rows.length;setStatus('File ready. First worksheet will be imported.');}catch(err){setStatus('Could not read file: '+err.message,true)}};if(file.name.toLowerCase().endsWith('.csv'))reader.readAsText(file);else reader.readAsArrayBuffer(file)}
 $('choose').onclick=()=>$('file').click();$('file').onchange=e=>e.target.files[0]&&parseFile(e.target.files[0]);
