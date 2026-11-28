@@ -9,4 +9,4 @@ binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
 [vars]
-SUPABASE_URL": "https://pyqmqjsylrimengqfzub.supabase.co
+SUPABASE_URL="https://pyqmqjsylrimengqfzub.supabase.co"
