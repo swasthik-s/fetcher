@@ -138,7 +138,9 @@ async function api(request, env) {
     }
     return response({ error: 'Not found' }, 404);
   } catch (error) {
-    return response({ error: error.message || 'Unexpected server error' }, 500);
+    console.error('Fetcher API error:', error);
+    const message = error?.message || error?.error_description || error?.details || String(error);
+    return response({ error: message || 'Unknown server error', type: error?.name || typeof error }, 500);
   }
 }
 export default {
