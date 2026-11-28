@@ -1,133 +1,149 @@
 import { createClient } from '@supabase/supabase-js';
 
-const CORS_HEADERS = {
+const HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type,Authorization',
   'Content-Type': 'application/json; charset=utf-8'
 };
-const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: CORS_HEADERS });
-const normalize = (v) => String(v ?? '').trim();
-const headerKey = (v) => normalize(v).toLowerCase().replace(/[^a-z0-9]/g, '');
+const response = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: HEADERS });
+const clean = (value) => String(value ?? '').trim();
+const key = (value) => clean(value).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function mapRow(row) {
-  const pairs = Object.entries(row || {});
-  const find = (...aliases) => {
-    const wanted = new Set(aliases.map(headerKey));
-    const pair = pairs.find(([key, value]) => wanted.has(headerKey(key)) && normalize(value) !== '');
-    return pair ? normalize(pair[1]) : null;
+  const entries = Object.entries(row || {});
+  const pick = (...aliases) => {
+    const aliasesSet = new Set(aliases.map(key));
+    const match = entries.find(([name, value]) => aliasesSet.has(key(name)) && clean(value) !== '');
+    return match ? clean(match[1]) : null;
   };
   return {
-    item_no: find('Item No', 'ItemNo', 'Item Number', 'SKU'),
-    barcode: find('Item Barcode', 'Barcode', 'EAN', 'UPC'),
-    scale_plu: find('Scale Item No', 'Scale ItemNo', 'PLU', 'Scale PLU'),
-    item_name: find('Item Name', 'ItemName', 'Title', 'Description', 'Product Name'),
-    cost: find('Cost', 'Unit Cost', 'Purchase Cost'),
-    unit: find('Unit', 'UOM', 'Base Unit')
+    itemNo: pick('Item No', 'ItemNo', 'Item Number', 'SKU'),
+    barcode: pick('Item Barcode', 'Barcode', 'EAN', 'UPC'),
+    scalePlu: pick('Scale Item No', 'Scale ItemNo', 'PLU', 'Scale PLU'),
+    name: pick('Item Name', 'ItemName', 'Title', 'Description', 'Product Name'),
+    cost: pick('Cost', 'Unit Cost', 'Purchase Cost'),
+    unit: pick('Unit', 'UOM', 'Base Unit')
   };
 }
-
-function getSupabase(env) {
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase is not configured. Add Worker secrets.');
+function db(env) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase secrets are missing.');
   return createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 }
-
-async function importBatch(env, body) {
-  const supabase = getSupabase(env);
+async function runBatch(env, body) {
   const rows = Array.isArray(body.rows) ? body.rows : [];
-  if (!rows.length || rows.length > 500) throw new Error('Each batch must contain 1–500 rows.');
-  let inserted = 0, updated = 0, skipped = 0;
-  const errors = [];
-  for (let i = 0; i < rows.length; i++) {
-    const mapped = mapRow(rows[i]);
-    const identifiers = [
-      ['ITEM_NO', mapped.item_no],
-      ['BARCODE', mapped.barcode],
-      ['SCALE_PLU', mapped.scale_plu]
-    ].filter(([, value]) => value);
-    if (!identifiers.length) { skipped++; continue; }
+  if (!rows.length || rows.length > 250) throw new Error('Batch must contain 1–250 rows.');
+  const supabase = db(env);
+  const results = [];
+  for (let index = 0; index < rows.length; index++) {
+    const rowNumber = Number(body.offset || 0) + index + 2;
+    const item = mapRow(rows[index]);
+    const ids = [['ITEM_NO', item.itemNo], ['BARCODE', item.barcode], ['SCALE_PLU', item.scalePlu]].filter(([, value]) => value);
+    if (!ids.length) { results.push({ row: rowNumber, status: 'skipped', reason: 'No identifier' }); continue; }
+    const normalized = ids.map(([type, value]) => ({ type, value, normalized: value.toUpperCase() }));
 
-    let productId = null;
-    for (const [type, value] of identifiers) {
+    // Resolve every supplied identifier and reject a row if they point to different products.
+    const matches = new Set();
+    for (const identifier of normalized) {
       const { data, error } = await supabase.from('product_identifiers')
-        .select('product_id').eq('identifier_type', type).eq('normalized_value', value.toUpperCase()).maybeSingle();
-      if (error) { errors.push({ row: body.offset + i + 1, message: error.message }); break; }
-      if (data?.product_id) { productId = data.product_id; break; }
+        .select('product_id')
+        .eq('identifier_type', identifier.type)
+        .eq('normalized_value', identifier.normalized)
+        .maybeSingle();
+      if (error) throw new Error('Lookup failed on row ' + rowNumber + ': ' + error.message);
+      if (data?.product_id) matches.add(data.product_id);
     }
-    if (errors.length && errors[errors.length - 1].row === body.offset + i + 1) continue;
-
-    const productPayload = {
-      item_name: mapped.item_name,
-      cost: mapped.cost && Number.isFinite(Number(mapped.cost.replace(',', '.'))) ? Number(mapped.cost.replace(',', '.')) : null,
-      unit: mapped.unit,
-      source: body.source || 'MANUAL_UPLOAD',
+    if (matches.size > 1) {
+      results.push({ row: rowNumber, status: 'error', reason: 'Provided identifiers already belong to different products; resolve the conflict first.' });
+      continue;
+    }
+    const existingId = [...matches][0] || null;
+    const parsedCost = item.cost ? Number(item.cost.replace(/,/g, '.')) : null;
+    const payload = {
+      item_name: item.name,
+      cost: Number.isFinite(parsedCost) ? parsedCost : null,
+      unit: item.unit,
+      source: clean(body.source) || 'MANUAL_UPLOAD',
       source_updated_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     };
-    let saved;
-    if (productId) {
-      const result = await supabase.from('products').update(productPayload).eq('id', productId).select('id').single();
-      if (result.error) { errors.push({ row: body.offset + i + 1, message: result.error.message }); continue; }
-      saved = result.data; updated++;
+    let product;
+    if (existingId) {
+      const { data, error } = await supabase.from('products').update(payload).eq('id', existingId).select('id').single();
+      if (error) { results.push({ row: rowNumber, status: 'error', reason: error.message }); continue; }
+      product = data;
     } else {
-      const result = await supabase.from('products').insert(productPayload).select('id').single();
-      if (result.error) { errors.push({ row: body.offset + i + 1, message: result.error.message }); continue; }
-      saved = result.data; inserted++;
+      const { data, error } = await supabase.from('products').insert(payload).select('id').single();
+      if (error) { results.push({ row: rowNumber, status: 'error', reason: error.message }); continue; }
+      product = data;
     }
-    for (const [type, value] of identifiers) {
-      const result = await supabase.from('product_identifiers').upsert(
-        { product_id: saved.id, identifier_type: type, identifier_value: value },
-        { onConflict: 'identifier_type,normalized_value', ignoreDuplicates: false }
-      );
-      if (result.error) errors.push({ row: body.offset + i + 1, message: result.error.message });
-    }
-  }
-  return { received: rows.length, inserted, updated, skipped, errors };
-}
 
-async function handleApi(request, env) {
-  const url = new URL(request.url);
-  if (request.method === 'OPTIONS') return new Response(null, { headers: CORS_HEADERS });
-  if (!env.ADMIN_TOKEN) return json({ error: 'ADMIN_TOKEN secret is not configured.' }, 503);
-  if (request.headers.get('Authorization') !== `Bearer ${env.ADMIN_TOKEN}`) return json({ error: 'Unauthorized' }, 401);
-
-  if (url.pathname === '/api/health' && request.method === 'GET') {
-    try {
-      const sb = getSupabase(env);
-      const { error } = await sb.from('products').select('id', { head: true, count: 'exact' });
-      if (error) throw error;
-      return json({ ok: true, database: 'connected' });
-    } catch (e) { return json({ ok: false, error: e.message }, 500); }
-  }
-  if (url.pathname === '/api/import/batch' && request.method === 'POST') {
-    try {
-      const body = await request.json();
-      return json(await importBatch(env, body));
-    } catch (e) { return json({ error: e.message }, 400); }
-  }
-  if (url.pathname === '/api/lookup' && request.method === 'GET') {
-    try {
-      const q = normalize(url.searchParams.get('q'));
-      if (!q) return json({ error: 'Missing q parameter' }, 400);
-      const sb = getSupabase(env);
-      const types = ['ITEM_NO','BARCODE','SCALE_PLU'];
-      for (const type of types) {
-        const { data, error } = await sb.from('product_identifiers')
-          .select('identifier_type,identifier_value,products(id,item_name,cost,unit)')
-          .eq('identifier_type', type).eq('normalized_value', q.toUpperCase()).maybeSingle();
-        if (error) throw error;
-        if (data) return json({ found: true, identifier: data.identifier_value, identifierType: data.identifier_type, product: data.products });
+    let identifierError = null;
+    for (const identifier of normalized) {
+      const { data: owner, error: ownerError } = await supabase.from('product_identifiers')
+        .select('product_id').eq('identifier_type', identifier.type)
+        .eq('normalized_value', identifier.normalized).maybeSingle();
+      if (ownerError) { identifierError = ownerError.message; break; }
+      if (owner && owner.product_id !== product.id) {
+        identifierError = identifier.type + ' ' + identifier.value + ' already belongs to another product';
+        break;
       }
-      return json({ found: false });
-    } catch (e) { return json({ error: e.message }, 500); }
+      if (!owner) {
+        const { error } = await supabase.from('product_identifiers').insert({
+          product_id: product.id, identifier_type: identifier.type, identifier_value: identifier.value
+        });
+        if (error) { identifierError = error.message; break; }
+      }
+    }
+    if (identifierError) results.push({ row: rowNumber, status: 'error', reason: identifierError });
+    else results.push({ row: rowNumber, status: existingId ? 'updated' : 'inserted' });
   }
-  return json({ error: 'Not found' }, 404);
+  return {
+    received: rows.length,
+    inserted: results.filter(x => x.status === 'inserted').length,
+    updated: results.filter(x => x.status === 'updated').length,
+    skipped: results.filter(x => x.status === 'skipped').length,
+    errors: results.filter(x => x.status === 'error')
+  };
 }
-
+async function api(request, env) {
+  if (request.method === 'OPTIONS') return new Response(null, { headers: HEADERS });
+  if (!env.ADMIN_TOKEN) return response({ error: 'ADMIN_TOKEN secret is not configured.' }, 503);
+  if (request.headers.get('Authorization') !== `Bearer ${env.ADMIN_TOKEN}`) return response({ error: 'Unauthorized' }, 401);
+  const url = new URL(request.url);
+  try {
+    if (url.pathname === '/api/health' && request.method === 'GET') {
+      const { error } = await db(env).from('products').select('id', { head: true, count: 'exact' });
+      if (error) throw error;
+      return response({ ok: true, database: 'connected' });
+    }
+    if (url.pathname === '/api/import/batch' && request.method === 'POST') {
+      const body = await request.json();
+      return response(await runBatch(env, body));
+    }
+    if (url.pathname === '/api/lookup' && request.method === 'GET') {
+      const q = clean(url.searchParams.get('q')).toUpperCase();
+      if (!q) return response({ error: 'Missing q parameter' }, 400);
+      const supabase = db(env);
+      const types = ['ITEM_NO', 'BARCODE', 'SCALE_PLU'];
+      for (const type of types) {
+        const { data, error } = await supabase.from('product_identifiers')
+          .select('identifier_type,identifier_value,products(id,item_name,cost,unit)')
+          .eq('identifier_type', type).eq('normalized_value', q).maybeSingle();
+        if (error) throw error;
+        if (data) return response({ found: true, identifier: data.identifier_value, identifierType: data.identifier_type, product: data.products });
+      }
+      return response({ found: false });
+    }
+    return response({ error: 'Not found' }, 404);
+  } catch (error) {
+    return response({ error: error.message || 'Unexpected server error' }, 500);
+  }
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/api/')) return handleApi(request, env);
+    if (url.pathname.startsWith('/api/')) return api(request, env);
     return env.ASSETS.fetch(request);
   }
 };
