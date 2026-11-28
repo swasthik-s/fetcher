@@ -22,8 +22,13 @@ function mapRow(row) {
     barcode: pick('Item Barcode', 'Barcode', 'EAN', 'UPC'),
     scalePlu: pick('Scale Item No', 'Scale ItemNo', 'PLU', 'Scale PLU'),
     name: pick('Item Name', 'ItemName', 'Title', 'Description', 'Product Name'),
+    itemClass: pick('Class', 'Item Class'),
+    stock: pick('Stock', 'System Stock', 'Qty', 'Quantity'),
+    netMrp: pick('Net MRP', 'Net MRP2', 'MRP'),
     cost: pick('Cost', 'Unit Cost', 'Purchase Cost'),
-    unit: pick('Unit', 'UOM', 'Base Unit')
+    unit: pick('Unit', 'UOM', 'Base Unit'),
+    category: pick('Category'),
+    productGroup: pick('Group', 'Product Group')
   };
 }
 function db(env) {
@@ -39,7 +44,8 @@ async function runBatch(env, body) {
   const { data, error } = await supabase.rpc('import_product_batch', {
     p_rows: mappedRows,
     p_source: clean(body.source) || 'MANUAL_UPLOAD',
-    p_offset: Number(body.offset || 0)
+    p_offset: Number(body.offset || 0),
+    p_branch_id: clean(body.branchId) || 'DEFAULT'
   });
   if (error) throw new Error('Supabase batch import failed: ' + error.message);
   return data;
