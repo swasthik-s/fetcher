@@ -18,7 +18,7 @@ A minimal Cloudflare Pages + Worker upload tool for importing CSV/XLSX product d
    ```sh
    npx wrangler secret put SUPABASE_URL
    npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-   npx wrangler secret put ADMIN_TOKEN
+   npx wrangler secret put ADMIN_CODE
    ```
 5. Deploy: `npm run deploy`.
 
@@ -40,4 +40,4 @@ Imports upsert products and identifiers. Blank identifiers are ignored. Conflict
 
 ## Security
 
-The initial version uses a single admin token for the upload interface. Configure a long random `ADMIN_TOKEN` secret and paste it into the UI. The Worker does not return the service-role key. Add Supabase Auth / role-based access before making this a multi-user admin system.
+The initial version uses a single admin token for the upload interface. Configure a long random `ADMIN_CODE` secret and paste it into the UI. The Worker does not return the service-role key. Add Supabase Auth / role-based access before making this a multi-user admin system.
