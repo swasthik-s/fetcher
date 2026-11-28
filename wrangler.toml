@@ -7,3 +7,10 @@ compatibility_flags = ["nodejs_compat"]
 directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
+
+[vars]
+ADMIN_TOKEN = "12345"
+SUPABASE_JWKS_URL = "https://pyqmqjsylrimengqfzub.supabase.co/auth/v1/.well-known/jwks.json"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0QwVxF14L33eP-ce5DpsYw_F2YW_GLm"
+SUPABASE_SECRET_KEY = "sb_secret_ce2Aq2i3smS1Gycy2dtruQ_7knrR7SO"
+SUPABASE_URL = "https://pyqmqjsylrimengqfzub.supabase.co"
