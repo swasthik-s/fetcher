@@ -114,9 +114,32 @@ async function api(request, env) {
   const url = new URL(request.url);
   try {
     if (url.pathname === '/api/health' && request.method === 'GET') {
-      const { error } = await db(env).from('products').select('id', { head: true, count: 'exact' });
-      if (error) throw error;
-      return response({ ok: true, database: 'connected' });
+      const supabaseKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!env.SUPABASE_URL || !supabaseKey) {
+        return response({ ok: false, stage: 'configuration', error: 'Missing SUPABASE_URL or SUPABASE_SECRET_KEY.' }, 503);
+      }
+      let baseUrl;
+      try { baseUrl = new URL(env.SUPABASE_URL).origin; }
+      catch { return response({ ok: false, stage: 'configuration', error: 'SUPABASE_URL is not a valid URL.' }, 503); }
+      let upstream;
+      try {
+        upstream = await fetch(baseUrl + '/rest/v1/products?select=id&limit=1', {
+          method: 'GET',
+          headers: { apikey: supabaseKey, Authorization: 'Bearer ' + supabaseKey, Accept: 'application/json' }
+        });
+      } catch (networkError) {
+        return response({ ok: false, stage: 'network', error: networkError?.message || String(networkError) }, 502);
+      }
+      const bodyText = await upstream.text();
+      if (!upstream.ok) {
+        return response({
+          ok: false,
+          stage: 'supabase',
+          status: upstream.status,
+          error: bodyText.slice(0, 1800) || upstream.statusText || 'Supabase returned an empty error response'
+        }, 502);
+      }
+      return response({ ok: true, database: 'connected', check: 'products table readable' });
     }
     if (url.pathname === '/api/import/batch' && request.method === 'POST') {
       const body = await request.json();
