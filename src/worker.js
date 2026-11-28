@@ -33,80 +33,18 @@ function db(env) {
 }
 async function runBatch(env, body) {
   const rows = Array.isArray(body.rows) ? body.rows : [];
-  if (!rows.length || rows.length > 250) throw new Error('Batch must contain 1–250 rows.');
+  if (!rows.length || rows.length > 1000) throw new Error('Batch must contain 1–1,000 rows.');
   const supabase = db(env);
-  const results = [];
-  for (let index = 0; index < rows.length; index++) {
-    const rowNumber = Number(body.offset || 0) + index + 2;
-    const item = mapRow(rows[index]);
-    const ids = [['ITEM_NO', item.itemNo], ['BARCODE', item.barcode], ['SCALE_PLU', item.scalePlu]].filter(([, value]) => value);
-    if (!ids.length) { results.push({ row: rowNumber, status: 'skipped', reason: 'No identifier' }); continue; }
-    const normalized = ids.map(([type, value]) => ({ type, value, normalized: value.toUpperCase() }));
-
-    // Resolve every supplied identifier and reject a row if they point to different products.
-    const matches = new Set();
-    for (const identifier of normalized) {
-      const { data, error } = await supabase.from('product_identifiers')
-        .select('product_id')
-        .eq('identifier_type', identifier.type)
-        .eq('normalized_value', identifier.normalized)
-        .maybeSingle();
-      if (error) throw new Error('Lookup failed on row ' + rowNumber + ': ' + error.message);
-      if (data?.product_id) matches.add(data.product_id);
-    }
-    if (matches.size > 1) {
-      results.push({ row: rowNumber, status: 'error', reason: 'Provided identifiers already belong to different products; resolve the conflict first.' });
-      continue;
-    }
-    const existingId = [...matches][0] || null;
-    const parsedCost = item.cost ? Number(item.cost.replace(/,/g, '.')) : null;
-    const payload = {
-      item_name: item.name,
-      cost: Number.isFinite(parsedCost) ? parsedCost : null,
-      unit: item.unit,
-      source: clean(body.source) || 'MANUAL_UPLOAD',
-      source_updated_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
-    let product;
-    if (existingId) {
-      const { data, error } = await supabase.from('products').update(payload).eq('id', existingId).select('id').single();
-      if (error) { results.push({ row: rowNumber, status: 'error', reason: error.message }); continue; }
-      product = data;
-    } else {
-      const { data, error } = await supabase.from('products').insert(payload).select('id').single();
-      if (error) { results.push({ row: rowNumber, status: 'error', reason: error.message }); continue; }
-      product = data;
-    }
-
-    let identifierError = null;
-    for (const identifier of normalized) {
-      const { data: owner, error: ownerError } = await supabase.from('product_identifiers')
-        .select('product_id').eq('identifier_type', identifier.type)
-        .eq('normalized_value', identifier.normalized).maybeSingle();
-      if (ownerError) { identifierError = ownerError.message; break; }
-      if (owner && owner.product_id !== product.id) {
-        identifierError = identifier.type + ' ' + identifier.value + ' already belongs to another product';
-        break;
-      }
-      if (!owner) {
-        const { error } = await supabase.from('product_identifiers').insert({
-          product_id: product.id, identifier_type: identifier.type, identifier_value: identifier.value
-        });
-        if (error) { identifierError = error.message; break; }
-      }
-    }
-    if (identifierError) results.push({ row: rowNumber, status: 'error', reason: identifierError });
-    else results.push({ row: rowNumber, status: existingId ? 'updated' : 'inserted' });
-  }
-  return {
-    received: rows.length,
-    inserted: results.filter(x => x.status === 'inserted').length,
-    updated: results.filter(x => x.status === 'updated').length,
-    skipped: results.filter(x => x.status === 'skipped').length,
-    errors: results.filter(x => x.status === 'error')
-  };
+  const mappedRows = rows.map(mapRow);
+  const { data, error } = await supabase.rpc('import_product_batch', {
+    p_rows: mappedRows,
+    p_source: clean(body.source) || 'MANUAL_UPLOAD',
+    p_offset: Number(body.offset || 0)
+  });
+  if (error) throw new Error('Supabase batch import failed: ' + error.message);
+  return data;
 }
+
 async function api(request, env) {
   if (request.method === 'OPTIONS') return new Response(null, { headers: HEADERS });
   if (!env.ADMIN_CODE) return response({ error: 'ADMIN_CODE secret is not configured.' }, 503);
