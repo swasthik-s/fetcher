@@ -114,18 +114,26 @@ async function api(request, env) {
   const url = new URL(request.url);
   try {
     if (url.pathname === '/api/health' && request.method === 'GET') {
-      const supabaseKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
-      if (!env.SUPABASE_URL || !supabaseKey) {
+      const rawKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '';
+      const supabaseKey = String(rawKey).replace(/\\s/g, '');
+      const rawUrl = String(env.SUPABASE_URL || '').trim();
+      if (!rawUrl || !supabaseKey) {
         return response({ ok: false, stage: 'configuration', error: 'Missing SUPABASE_URL or SUPABASE_SECRET_KEY.' }, 503);
       }
+      if (/[\\r\\n]/.test(String(rawKey).trim())) {
+        return response({ ok: false, stage: 'configuration', error: 'SUPABASE_SECRET_KEY contains line breaks. Re-enter it as one uninterrupted value in Cloudflare.' }, 503);
+      }
+      if (!supabaseKey.startsWith('sb_secret_')) {
+        return response({ ok: false, stage: 'configuration', error: 'SUPABASE_SECRET_KEY must be the full sb_secret_ key, not the publishable key.' }, 503);
+      }
       let baseUrl;
-      try { baseUrl = new URL(env.SUPABASE_URL).origin; }
+      try { baseUrl = new URL(rawUrl).origin; }
       catch { return response({ ok: false, stage: 'configuration', error: 'SUPABASE_URL is not a valid URL.' }, 503); }
       let upstream;
       try {
         upstream = await fetch(baseUrl + '/rest/v1/products?select=id&limit=1', {
           method: 'GET',
-          headers: { apikey: supabaseKey, Authorization: 'Bearer ' + supabaseKey, Accept: 'application/json' }
+          headers: { apikey: supabaseKey, Accept: 'application/json' }
         });
       } catch (networkError) {
         return response({ ok: false, stage: 'network', error: networkError?.message || String(networkError) }, 502);
