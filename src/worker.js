@@ -120,7 +120,7 @@ async function api(request, env) {
       if (!rawUrl || !supabaseKey) {
         return response({ ok: false, stage: 'configuration', error: 'Missing SUPABASE_URL or SUPABASE_SECRET_KEY.' }, 503);
       }
-      if (/[\\r\\n]/.test(String(rawKey).trim())) {
+      if (/[\r\n]/.test(String(rawKey))) {
         return response({ ok: false, stage: 'configuration', error: 'SUPABASE_SECRET_KEY contains line breaks. Re-enter it as one uninterrupted value in Cloudflare.' }, 503);
       }
       if (!supabaseKey.startsWith('sb_secret_')) {
