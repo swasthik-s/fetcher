@@ -122,7 +122,7 @@ async function api(request, env) {
       return response(data);
     }
     if (url.pathname === '/api/lookup' && request.method === 'GET') {
-      const q = clean(url.searchParams.get('q')).toUpperCase();
+      const q = cleanIdentifier(url.searchParams.get('q')).toUpperCase();
       if (!q) return response({ error: 'Missing q parameter' }, 400);
       const supabase = db(env);
       const types = ['ITEM_NO', 'BARCODE', 'SCALE_PLU'];
