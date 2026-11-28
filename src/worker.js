@@ -139,8 +139,15 @@ async function api(request, env) {
     return response({ error: 'Not found' }, 404);
   } catch (error) {
     console.error('Fetcher API error:', error);
-    const message = error?.message || error?.error_description || error?.details || String(error);
-    return response({ error: message || 'Unknown server error', type: error?.name || typeof error }, 500);
+    const details = {
+      message: error?.message || error?.error_description || (typeof error === 'string' ? error : null),
+      code: error?.code || null,
+      details: error?.details || null,
+      hint: error?.hint || null,
+      name: error?.name || null
+    };
+    const message = [details.message, details.code && 'Code: ' + details.code, details.details, details.hint && 'Hint: ' + details.hint].filter(Boolean).join(' | ') || JSON.stringify(error);
+    return response({ error: message || 'Unknown server error', details }, 500);
   }
 }
 export default {
