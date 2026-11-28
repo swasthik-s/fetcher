@@ -27,8 +27,9 @@ function mapRow(row) {
   };
 }
 function db(env) {
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase secrets are missing.');
-  return createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const supabaseKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!env.SUPABASE_URL || !supabaseKey) throw new Error('Supabase secrets are missing. Configure SUPABASE_URL and SUPABASE_SECRET_KEY.');
+  return createClient(env.SUPABASE_URL, supabaseKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 async function runBatch(env, body) {
   const rows = Array.isArray(body.rows) ? body.rows : [];
