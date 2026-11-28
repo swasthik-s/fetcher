@@ -1,4 +1,72 @@
 -- Run this migration in Supabase SQL Editor.
+-- Normalize common numeric formats such as 1,300.00, 1.300,00 and 1.300.00.
+create or replace function public.parse_import_numeric(p_value text)
+returns numeric
+language plpgsql
+immutable
+as $fn$
+declare
+  s text := btrim(coalesce(p_value,''));
+  last_dot integer;
+  last_comma integer;
+  decimal_pos integer;
+  decimals integer;
+begin
+  if s = '' then return null; end if;
+
+  -- Parentheses indicate a negative amount.
+  if left(s,1)='(' and right(s,1)=')' then
+    s := '-' || substr(s,2,length(s)-2);
+  end if;
+
+  -- Remove spaces, currency labels/symbols; preserve digits, separators and minus.
+  s := regexp_replace(s, '[^0-9,.-]', '', 'g');
+  if s = '' or s = '-' then return null; end if;
+
+  last_dot := nullif(length(s) - length(replace(s,'.','')),0);
+  last_comma := nullif(length(s) - length(replace(s,',','')),0);
+
+  if position('.' in s) > 0 and position(',' in s) > 0 then
+    -- Whichever separator appears last is the decimal separator.
+    decimal_pos := greatest(
+      coalesce(length(s) - strpos(reverse(s),'.') + 1,0),
+      coalesce(length(s) - strpos(reverse(s),',') + 1,0)
+    );
+    if substring(s from decimal_pos for 1)='.' then
+      s := replace(substr(s,1,decimal_pos-1),',','') || '.' || replace(substr(s,decimal_pos+1),'.','');
+    else
+      s := replace(substr(s,1,decimal_pos-1),'.','') || '.' || replace(substr(s,decimal_pos+1),',','');
+    end if;
+  elsif position('.' in s) > 0 or position(',' in s) > 0 then
+    if position('.' in s) > 0 then
+      decimal_pos := length(s) - strpos(reverse(s),'.') + 1;
+      decimals := length(s) - decimal_pos;
+      if length(s) - length(replace(s,'.','')) > 1 then
+        s := replace(substr(s,1,decimal_pos-1),'.','') || '.' || substr(s,decimal_pos+1);
+      elsif decimals = 3 then
+        s := replace(s,'.','');
+      else
+        s := replace(s,',','');
+      end if;
+    else
+      decimal_pos := length(s) - strpos(reverse(s),',') + 1;
+      decimals := length(s) - decimal_pos;
+      if length(s) - length(replace(s,',','')) > 1 then
+        s := replace(substr(s,1,decimal_pos-1),',','') || '.' || substr(s,decimal_pos+1);
+      elsif decimals = 3 then
+        s := replace(s,',','');
+      else
+        s := replace(s,',','.');
+      end if;
+    end if;
+  end if;
+
+  return s::numeric;
+exception when others then
+  raise exception 'Invalid numeric value: "%"', p_value;
+end;
+$fn$;
+
 -- Imports the latest ItemMaster headers:
 -- Item Barcode, Item No, Item Name, Class, Stock, Net MRP, Unit, Cost, Category, Group.
 -- Product attributes are stored in products; Stock is stored separately in inventory_snapshot.
@@ -72,9 +140,9 @@ begin
       v_category := nullif(btrim(r->>'category'),'');
       v_group := nullif(btrim(r->>'productGroup'),'');
       v_unit := nullif(btrim(r->>'unit'),'');
-      v_cost := case when nullif(btrim(r->>'cost'),'') is null then null else replace(btrim(r->>'cost'),',','.')::numeric(14,4) end;
-      v_net_mrp := case when nullif(btrim(r->>'netMrp'),'') is null then null else replace(btrim(r->>'netMrp'),',','.')::numeric(14,4) end;
-      v_stock := case when nullif(btrim(r->>'stock'),'') is null then null else replace(btrim(r->>'stock'),',','.')::numeric(18,4) end;
+      v_cost := case when nullif(btrim(r->>'cost'),'') is null then null else public.parse_import_numeric(r->>'cost')::numeric(14,4) end;
+      v_net_mrp := case when nullif(btrim(r->>'netMrp'),'') is null then null else public.parse_import_numeric(r->>'netMrp')::numeric(14,4) end;
+      v_stock := case when nullif(btrim(r->>'stock'),'') is null then null else public.parse_import_numeric(r->>'stock')::numeric(18,4) end;
 
       if v_item_no is null and v_barcode is null and v_scale_plu is null then
         v_skipped := v_skipped + 1;
