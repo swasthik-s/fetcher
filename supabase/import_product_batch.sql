@@ -81,7 +81,7 @@ begin
         continue;
       end if;
 
-      select count(distinct product_id), min(product_id)
+      select count(distinct product_id), (array_agg(distinct product_id))[1]
         into v_match_count, v_product_id
       from public.product_identifiers
       where (v_item_no is not null and identifier_type='ITEM_NO' and normalized_value=upper(v_item_no))
