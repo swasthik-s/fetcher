@@ -115,7 +115,7 @@ async function api(request, env) {
   try {
     if (url.pathname === '/api/health' && request.method === 'GET') {
       const rawKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '';
-      const supabaseKey = String(rawKey).replace(/\\s/g, '');
+      const supabaseKey = String(rawKey).replace(/\s/g, '');
       const rawUrl = String(env.SUPABASE_URL || '').trim();
       if (!rawUrl || !supabaseKey) {
         return response({ ok: false, stage: 'configuration', error: 'Missing SUPABASE_URL or SUPABASE_SECRET_KEY.' }, 503);
