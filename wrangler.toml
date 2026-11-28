@@ -1,0 +1,9 @@
+name = "fetcher"
+main = "src/worker.js"
+compatibility_date = "2026-11-28"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
