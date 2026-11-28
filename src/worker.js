@@ -8,6 +8,15 @@ const HEADERS = {
 };
 const response = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: HEADERS });
 const clean = (value) => String(value ?? '').trim();
+const cleanIdentifier = (value) => {
+  let s = clean(value);
+  // Excel's leading apostrophe is a text-entry marker, not part of the barcode.
+  if (s.startsWith("'")) s = s.slice(1);
+  // Also unwrap CSV values exported as ="001234".
+  const formula = s.match(/^="([\s\S]*)"$/);
+  if (formula) s = formula[1];
+  return s.trim();
+};
 const key = (value) => clean(value).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function mapRow(row) {
@@ -18,13 +27,13 @@ function mapRow(row) {
     return match ? clean(match[1]) : null;
   };
   return {
-    itemNo: pick('Item No', 'ItemNo', 'Item Number', 'SKU'),
-    barcode: pick('Item Barcode', 'Barcode', 'EAN', 'UPC'),
-    scalePlu: pick('Scale Item No', 'Scale ItemNo', 'PLU', 'Scale PLU'),
+    itemNo: cleanIdentifier(pick('Item No', 'ItemNo', 'Item Number', 'SKU')),
+    barcode: cleanIdentifier(pick('Item Barcode', 'Barcode', 'EAN', 'UPC')),
+    scalePlu: cleanIdentifier(pick('Scale Item No', 'Scale ItemNo', 'PLU', 'Scale PLU')),
     name: pick('Item Name', 'ItemName', 'Title', 'Description', 'Product Name'),
     itemClass: pick('Class', 'Item Class'),
     stock: pick('Stock', 'System Stock', 'Qty', 'Quantity'),
-    netMrp: pick('Net MRP', 'Net MRP2', 'MRP'),
+    netMrp: pick('Net MRP2', 'Net MRP', 'MRP'),
     cost: pick('Cost', 'Unit Cost', 'Purchase Cost'),
     unit: pick('Unit', 'UOM', 'Base Unit'),
     category: pick('Category'),
@@ -97,6 +106,21 @@ async function api(request, env) {
       const body = await request.json();
       return response(await runBatch(env, body));
     }
+    if (url.pathname === '/api/stock/batch' && request.method === 'POST') {
+      const body = await request.json();
+      const rows = Array.isArray(body.rows) ? body.rows : [];
+      if (!rows.length || rows.length > 1000) throw new Error('Batch must contain 1–1,000 rows.');
+      const mapped = rows.map(mapRow);
+      const { data, error } = await db(env).rpc('update_stock_batch', { p_rows: mapped, p_branch_id: clean(body.branchId) || 'DEFAULT', p_source: clean(body.source) || 'STOCK_UPLOAD', p_offset: Number(body.offset || 0) });
+      if (error) throw new Error('Stock update failed: ' + error.message);
+      return response(data);
+    }
+    if (url.pathname === '/api/product/update' && request.method === 'POST') {
+      const body = await request.json();
+      const { data, error } = await db(env).rpc('update_product_record', { p_product_id: body.productId, p_item_name: body.itemName ?? null, p_item_class: body.itemClass ?? null, p_cost: body.cost ?? null, p_net_mrp: body.netMrp ?? null, p_unit: body.unit ?? null, p_category: body.category ?? null, p_product_group: body.productGroup ?? null });
+      if (error) throw new Error('Product update failed: ' + error.message);
+      return response(data);
+    }
     if (url.pathname === '/api/lookup' && request.method === 'GET') {
       const q = clean(url.searchParams.get('q')).toUpperCase();
       if (!q) return response({ error: 'Missing q parameter' }, 400);
@@ -104,7 +128,7 @@ async function api(request, env) {
       const types = ['ITEM_NO', 'BARCODE', 'SCALE_PLU'];
       for (const type of types) {
         const { data, error } = await supabase.from('product_identifiers')
-          .select('identifier_type,identifier_value,products(id,item_name,cost,unit)')
+          .select('identifier_type,identifier_value,products(id,item_name,item_class,cost,net_mrp,unit,category,product_group)')
           .eq('identifier_type', type).eq('normalized_value', q).maybeSingle();
         if (error) throw error;
         if (data) return response({ found: true, identifier: data.identifier_value, identifierType: data.identifier_type, product: data.products });
