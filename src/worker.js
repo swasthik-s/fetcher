@@ -108,8 +108,8 @@ async function runBatch(env, body) {
 }
 async function api(request, env) {
   if (request.method === 'OPTIONS') return new Response(null, { headers: HEADERS });
-  if (!env.ADMIN_TOKEN) return response({ error: 'ADMIN_TOKEN secret is not configured.' }, 503);
-  if (request.headers.get('Authorization') !== `Bearer ${env.ADMIN_TOKEN}`) return response({ error: 'Unauthorized' }, 401);
+  if (!env.ADMIN_CODE) return response({ error: 'ADMIN_CODE secret is not configured.' }, 503);
+  if (request.headers.get('Authorization') !== `Bearer ${env.ADMIN_CODE}`) return response({ error: 'Unauthorized' }, 401);
   const url = new URL(request.url);
   try {
     if (url.pathname === '/api/health' && request.method === 'GET') {
