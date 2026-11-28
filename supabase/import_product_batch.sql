@@ -1,9 +1,29 @@
--- Run this migration once in Supabase SQL Editor.
--- Import batches are processed inside PostgreSQL, avoiding Cloudflare Worker subrequest limits.
+-- Run this migration in Supabase SQL Editor.
+-- Imports the latest ItemMaster headers:
+-- Item Barcode, Item No, Item Name, Class, Stock, Net MRP, Unit, Cost, Category, Group.
+-- Product attributes are stored in products; Stock is stored separately in inventory_snapshot.
+
+alter table public.products add column if not exists item_class text;
+alter table public.products add column if not exists net_mrp numeric(14,4);
+alter table public.products add column if not exists category text;
+alter table public.products add column if not exists product_group text;
+
+create table if not exists public.inventory_snapshot (
+  id bigint generated always as identity primary key,
+  product_id uuid not null references public.products(id) on delete cascade,
+  branch_id text not null default 'DEFAULT',
+  system_stock numeric(18,4) not null,
+  source text,
+  snapshot_at timestamptz not null default now(),
+  unique(product_id, branch_id)
+);
+create index if not exists idx_inventory_snapshot_branch on public.inventory_snapshot(branch_id);
+
 create or replace function public.import_product_batch(
   p_rows jsonb,
-  p_source text default 'MANUAL_UPLOAD',
-  p_offset integer default 0
+  p_source text default 'ITEMMASTER',
+  p_offset integer default 0,
+  p_branch_id text default 'DEFAULT'
 )
 returns jsonb
 language plpgsql
@@ -16,16 +36,22 @@ declare
   v_barcode text;
   v_scale_plu text;
   v_name text;
+  v_class text;
+  v_category text;
+  v_group text;
   v_cost numeric(14,4);
+  v_net_mrp numeric(14,4);
+  v_stock numeric(18,4);
   v_unit text;
   v_product_id uuid;
-  v_found_id uuid;
   v_match_count integer;
   v_inserted integer := 0;
   v_updated integer := 0;
+  v_stock_updated integer := 0;
   v_skipped integer := 0;
   v_errors jsonb := '[]'::jsonb;
   v_row_number integer;
+  v_row_index integer := 0;
   v_ident record;
   v_owner uuid;
 begin
@@ -35,15 +61,20 @@ begin
 
   for r in select value from jsonb_array_elements(p_rows)
   loop
-    v_row_number := coalesce(p_offset,0) + v_inserted + v_updated + v_skipped + jsonb_array_length(v_errors) + 2;
+    v_row_index := v_row_index + 1;
+    v_row_number := coalesce(p_offset,0) + v_row_index + 1;
     begin
       v_item_no := nullif(btrim(r->>'itemNo'),'');
       v_barcode := nullif(btrim(r->>'barcode'),'');
       v_scale_plu := nullif(btrim(r->>'scalePlu'),'');
       v_name := nullif(btrim(r->>'name'),'');
+      v_class := nullif(btrim(r->>'itemClass'),'');
+      v_category := nullif(btrim(r->>'category'),'');
+      v_group := nullif(btrim(r->>'productGroup'),'');
       v_unit := nullif(btrim(r->>'unit'),'');
-      v_cost := case when nullif(btrim(r->>'cost'),'') is null then null
-                     else replace(btrim(r->>'cost'),',','.')::numeric(14,4) end;
+      v_cost := case when nullif(btrim(r->>'cost'),'') is null then null else replace(btrim(r->>'cost'),',','.')::numeric(14,4) end;
+      v_net_mrp := case when nullif(btrim(r->>'netMrp'),'') is null then null else replace(btrim(r->>'netMrp'),',','.')::numeric(14,4) end;
+      v_stock := case when nullif(btrim(r->>'stock'),'') is null then null else replace(btrim(r->>'stock'),',','.')::numeric(18,4) end;
 
       if v_item_no is null and v_barcode is null and v_scale_plu is null then
         v_skipped := v_skipped + 1;
@@ -60,13 +91,17 @@ begin
       if v_match_count > 1 then
         raise exception 'Provided identifiers already belong to different products';
       elsif v_match_count = 0 then
-        insert into public.products(item_name,cost,unit,source,source_updated_at,updated_at)
-        values(v_name,v_cost,v_unit,coalesce(p_source,'MANUAL_UPLOAD'),now(),now())
+        insert into public.products(item_name,item_class,net_mrp,category,product_group,cost,unit,source,source_updated_at,updated_at)
+        values(v_name,v_class,v_net_mrp,v_category,v_group,v_cost,v_unit,coalesce(p_source,'ITEMMASTER'),now(),now())
         returning id into v_product_id;
         v_inserted := v_inserted + 1;
       else
         update public.products
         set item_name=coalesce(v_name,item_name),
+            item_class=coalesce(v_class,item_class),
+            net_mrp=coalesce(v_net_mrp,net_mrp),
+            category=coalesce(v_category,category),
+            product_group=coalesce(v_group,product_group),
             cost=coalesce(v_cost,cost),
             unit=coalesce(v_unit,unit),
             source=coalesce(p_source,source),
@@ -94,6 +129,18 @@ begin
         end if;
         v_owner := null;
       end loop;
+
+      -- Import the Stock column as an initial/current snapshot when it is present.
+      -- A blank Stock cell never overwrites an existing quantity.
+      if v_stock is not null then
+        insert into public.inventory_snapshot(product_id,branch_id,system_stock,source,snapshot_at)
+        values(v_product_id,coalesce(nullif(btrim(p_branch_id),''),'DEFAULT'),v_stock,coalesce(p_source,'ITEMMASTER'),now())
+        on conflict(product_id,branch_id) do update
+          set system_stock=excluded.system_stock,
+              source=excluded.source,
+              snapshot_at=now();
+        v_stock_updated := v_stock_updated + 1;
+      end if;
     exception when others then
       v_errors := v_errors || jsonb_build_array(jsonb_build_object(
         'row',v_row_number,'status','error','reason',sqlerrm
@@ -105,11 +152,12 @@ begin
     'received',jsonb_array_length(p_rows),
     'inserted',v_inserted,
     'updated',v_updated,
+    'stock_updated',v_stock_updated,
     'skipped',v_skipped,
     'errors',v_errors
   );
 end;
 $$;
 
-revoke all on function public.import_product_batch(jsonb,text,integer) from public, anon, authenticated;
-grant execute on function public.import_product_batch(jsonb,text,integer) to service_role;
+revoke all on function public.import_product_batch(jsonb,text,integer,text) from public, anon, authenticated;
+grant execute on function public.import_product_batch(jsonb,text,integer,text) to service_role;
