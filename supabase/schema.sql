@@ -6,6 +6,8 @@ create table if not exists public.products (
   item_name text,
   item_class text,
   net_mrp numeric(14,4),
+  sales_inc_vat numeric(14,4),
+  wac numeric(14,4),
   category text,
   product_group text,
   cost numeric(14,4),
@@ -19,6 +21,8 @@ create table if not exists public.products (
 -- Additive migration for projects that already created the earlier schema.
 alter table public.products add column if not exists item_class text;
 alter table public.products add column if not exists net_mrp numeric(14,4);
+alter table public.products add column if not exists sales_inc_vat numeric(14,4);
+alter table public.products add column if not exists wac numeric(14,4);
 alter table public.products add column if not exists category text;
 alter table public.products add column if not exists product_group text;
 
