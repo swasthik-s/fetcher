@@ -273,7 +273,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = public
-as $
+as $update$
 begin
   update public.itemmaster set
     item_name=coalesce(p_item_name,item_name),
@@ -289,14 +289,16 @@ begin
   if not found then raise exception 'ItemMaster record not found'; end if;
   return jsonb_build_object('updated',true,'id',p_id);
 end;
-$;
+$update$;
 
 revoke all on function public.import_itemmaster_batch(jsonb,text,integer) from public,anon,authenticated;
 revoke all on function public.update_itemmaster_stock_batch(jsonb,integer) from public,anon,authenticated;
-revoke all on function public.lookup_itemmaster(text) from public,anon,authenticated;\nrevoke all on function public.update_itemmaster_record(uuid,text,text,numeric,numeric,numeric,text,text,text) from public,anon,authenticated;
+revoke all on function public.lookup_itemmaster(text) from public,anon,authenticated;
+revoke all on function public.update_itemmaster_record(uuid,text,text,numeric,numeric,numeric,text,text,text) from public,anon,authenticated;
 grant execute on function public.import_itemmaster_batch(jsonb,text,integer) to service_role;
 grant execute on function public.update_itemmaster_stock_batch(jsonb,integer) to service_role;
-grant execute on function public.lookup_itemmaster(text) to service_role;\ngrant execute on function public.update_itemmaster_record(uuid,text,text,numeric,numeric,numeric,text,text,text) to service_role;
+grant execute on function public.lookup_itemmaster(text) to service_role;
+grant execute on function public.update_itemmaster_record(uuid,text,text,numeric,numeric,numeric,text,text,text) to service_role;
 
 alter table public.itemmaster enable row level security;
 alter table public.import_jobs enable row level security;
