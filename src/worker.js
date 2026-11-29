@@ -47,7 +47,7 @@ function db(env) {
 }
 async function runBatch(env, body) {
   const rows = Array.isArray(body.rows) ? body.rows : [];
-  if (!rows.length || rows.length > 1000) throw new Error('Batch must contain 1–1,000 rows.');
+  if (!rows.length || rows.length > 50000) throw new Error('Batch must contain 1–50,000 rows.');
   const supabase = db(env);
   const mappedRows = rows.map(mapRow);
   const { data, error } = await supabase.rpc('import_itemmaster_batch', {
@@ -108,7 +108,7 @@ async function api(request, env) {
     if (url.pathname === '/api/stock/batch' && request.method === 'POST') {
       const body = await request.json();
       const rows = Array.isArray(body.rows) ? body.rows : [];
-      if (!rows.length || rows.length > 1000) throw new Error('Batch must contain 1–1,000 rows.');
+      if (!rows.length || rows.length > 50000) throw new Error('Batch must contain 1–50,000 rows.');
       const mapped = rows.map(mapRow);
       const { data, error } = await db(env).rpc('update_itemmaster_stock_batch', { p_rows: mapped, p_offset: Number(body.offset || 0) });
       if (error) throw new Error('Stock update failed: ' + error.message);
