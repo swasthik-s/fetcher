@@ -258,12 +258,45 @@ begin
 end;
 $$;
 
+create or replace function public.update_itemmaster_record(
+  p_id uuid,
+  p_item_name text default null,
+  p_class text default null,
+  p_cost numeric default null,
+  p_sales_inc_vat numeric default null,
+  p_wac numeric default null,
+  p_unit text default null,
+  p_category text default null,
+  p_group text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $
+begin
+  update public.itemmaster set
+    item_name=coalesce(p_item_name,item_name),
+    class=coalesce(p_class,class),
+    cost=coalesce(p_cost,cost),
+    sales_inc_vat=coalesce(p_sales_inc_vat,sales_inc_vat),
+    wac=coalesce(p_wac,wac),
+    unit=coalesce(p_unit,unit),
+    category=coalesce(p_category,category),
+    product_group=coalesce(p_group,product_group),
+    updated_at=now()
+  where id=p_id;
+  if not found then raise exception 'ItemMaster record not found'; end if;
+  return jsonb_build_object('updated',true,'id',p_id);
+end;
+$;
+
 revoke all on function public.import_itemmaster_batch(jsonb,text,integer) from public,anon,authenticated;
 revoke all on function public.update_itemmaster_stock_batch(jsonb,integer) from public,anon,authenticated;
-revoke all on function public.lookup_itemmaster(text) from public,anon,authenticated;
+revoke all on function public.lookup_itemmaster(text) from public,anon,authenticated;\nrevoke all on function public.update_itemmaster_record(uuid,text,text,numeric,numeric,numeric,text,text,text) from public,anon,authenticated;
 grant execute on function public.import_itemmaster_batch(jsonb,text,integer) to service_role;
 grant execute on function public.update_itemmaster_stock_batch(jsonb,integer) to service_role;
-grant execute on function public.lookup_itemmaster(text) to service_role;
+grant execute on function public.lookup_itemmaster(text) to service_role;\ngrant execute on function public.update_itemmaster_record(uuid,text,text,numeric,numeric,numeric,text,text,text) to service_role;
 
 alter table public.itemmaster enable row level security;
 alter table public.import_jobs enable row level security;
