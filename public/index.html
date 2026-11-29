@@ -2,52 +2,141 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fetcher · StockPilot Data Manager</title>
+<title>Fetcher — StockPilot</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config={theme:{extend:{fontFamily:{sans:['Inter','ui-sans-serif','system-ui'],mono:['Fira Code','monospace']},colors:{ink:'#090b12',panel:'#101521',line:'#222b3c',mint:'#79f2bd',violet:'#a78bfa'},boxShadow:{glow:'0 0 50px rgba(121,242,189,.10)'}}}};
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300..700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
-:root{color-scheme:dark;--bg:#090d14;--panel:#111925;--line:#233144;--muted:#91a0b4;--text:#edf3fb;--accent:#64d9a1;--danger:#ff7e84}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% -20%,#1a3341 0,transparent 45%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,sans-serif}.shell{max-width:940px;margin:0 auto;padding:48px 22px}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:42px}.brand{font-weight:800;letter-spacing:.14em;font-size:14px}.tag{color:var(--accent);border:1px solid #285a49;border-radius:99px;padding:5px 11px;font-size:12px}.eyebrow{color:var(--accent);font-size:11px;letter-spacing:.18em;font-weight:700}h1{font-size:clamp(32px,6vw,54px);line-height:1.05;letter-spacing:-.045em;margin:12px 0}p{color:var(--muted)}.panel{margin-top:30px;background:linear-gradient(145deg,#141f2d,#0f1722);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 20px 70px #0005}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.field{display:flex;flex-direction:column;gap:7px;flex:1;min-width:210px}label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0a111b;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px 13px;font:inherit}button{border:0;background:var(--accent);color:#06130d;font-weight:800;padding:12px 18px;border-radius:10px;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.drop{margin-top:18px;border:1px dashed #426078;border-radius:14px;padding:34px 18px;text-align:center;background:#0b1420}.drop.drag{border-color:var(--accent);background:#10241f}.drop strong{display:block;font-size:17px}.drop small{color:var(--muted)}.actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px;flex-wrap:wrap}.meter{height:7px;background:#263446;border-radius:99px;overflow:hidden;margin-top:18px}.meter span{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}.status{margin-top:15px;color:var(--muted);white-space:pre-wrap;font-size:13px}.status.error{color:var(--danger)}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:20px}.stat{background:#0b1420;border:1px solid var(--line);border-radius:12px;padding:13px}.stat b{display:block;font-size:22px}.stat span{font-size:11px;color:var(--muted)}.foot{margin-top:28px;font-size:12px;color:#718096}@media(max-width:600px){.shell{padding:28px 16px}.stats{grid-template-columns:repeat(2,1fr)}.panel{padding:18px}}
-</style></head>
-<body><main class="shell">
-<header class="top"><div class="brand">STOCKPILOT <span style="color:var(--muted);font-weight:500">/ FETCHER</span></div><span class="tag">DATA MANAGER</span></header>
-<div class="eyebrow">MASTER DATA IMPORT</div><h1>Bring your product data<br>into one place.</h1><p>Upload CSV or Excel exports. Fetcher maps identifiers and consolidates products in Supabase.</p>
-<section class="panel">
-<div class="row">
-<div class="field"><label for="token">ACCESS CODE</label><input id="token" type="password" placeholder="Enter access code" autocomplete="off" inputmode="numeric"></div>
-<div class="field" style="max-width:190px;justify-content:end"><label>DATABASE STATUS</label><div id="dbStatus" style="padding:12px 13px;border:1px solid var(--line);border-radius:10px;color:var(--muted);background:#0a111b">● Not checked</div></div>
-<button id="checkDb" type="button" style="align-self:end;background:#263b4b;color:var(--text)">Check connection</button>
-<div class="field" style="max-width:230px"><label for="source">DATA SOURCE</label><select id="source"><option value="MASTER">Master data import</option><option value="STOCK">Stock-only update</option></select></div>
-</div>
-<div class="row" style="margin-top:18px"><div class="field"><label for="branch">BRANCH / OUTLET ID</label><input id="branch" value="DEFAULT" placeholder="e.g. SALEM_MALL"></div><div class="field"><label>IMPORT BEHAVIOUR</label><div id="modeHint" style="padding:12px;border:1px solid var(--line);border-radius:10px;color:var(--muted)">Master import updates product details and initial stock.</div></div></div><div class="drop" id="drop"><strong>Drop your file here</strong><small>or choose a CSV / XLSX / XLS file · CSV recommended for very large files</small><div style="margin-top:17px"><button id="choose">Choose file</button><input id="file" type="file" accept=".csv,.xlsx,.xls" hidden></div><div id="filename" class="status">No file selected</div></div>
-<div class="actions"><small id="rows" style="color:var(--muted)">Ready for import · batches of 50,000 rows</small><button id="upload" disabled>Upload to Supabase ↗</button></div>
-<div class="meter"><span id="progress"></span></div><div id="preview" style="overflow:auto;max-height:260px;margin-top:16px"></div><div id="status" class="status" role="status">Check the database connection, select a file and upload.</div>
-<div class="stats"><div class="stat"><b id="received">0</b><span>ROWS SENT</span></div><div class="stat"><b id="inserted">0</b><span>NEW PRODUCTS</span></div><div class="stat"><b id="updated">0</b><span>UPDATED</span></div><div class="stat"><b id="errors">0</b><span>ROW ERRORS</span></div></div>
+:root{color-scheme:dark}*{box-sizing:border-box}body{background:#090b12;color:#edf2fb}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(700px circle at 8% 0%,rgba(121,242,189,.09),transparent 55%),radial-gradient(650px circle at 94% 12%,rgba(167,139,250,.11),transparent 55%),linear-gradient(rgba(255,255,255,.018) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.018) 1px,transparent 1px);background-size:auto,auto,42px 42px,42px 42px}
+.glass{background:linear-gradient(145deg,rgba(19,26,40,.94),rgba(13,18,29,.92));border:1px solid rgba(130,151,180,.16);box-shadow:0 20px 80px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.035);backdrop-filter:blur(18px)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.55rem;border-radius:11px;padding:11px 16px;font-size:13px;font-weight:650;transition:transform .18s,border-color .18s,background .18s,box-shadow .18s}
+.btn:hover:not(:disabled){transform:translateY(-1px)}.btn:active:not(:disabled){transform:translateY(0) scale(.98)}.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:#79f2bd;color:#07140e;box-shadow:0 5px 22px rgba(121,242,189,.13)}.btn-primary:hover:not(:disabled){background:#9af8ce;box-shadow:0 7px 30px rgba(121,242,189,.22)}
+.btn-ghost{background:#171f2e;color:#dce6f4;border:1px solid #2a3549}.btn-ghost:hover:not(:disabled){background:#202b3e;border-color:#465672}
+.field{width:100%;background:#0a101b;border:1px solid #2a3549;border-radius:10px;padding:11px 13px;color:#edf2fb;outline:none;transition:border .2s,box-shadow .2s;font-size:13px}.field:focus{border-color:#79f2bd;box-shadow:0 0 0 3px rgba(121,242,189,.1)}
+.field-label{display:block;color:#8e9bb0;font:600 10px/1.3 'Fira Code',monospace;letter-spacing:.1em;text-transform:uppercase;margin-bottom:8px}
+.drop{border:1px dashed #40516a;background:rgba(10,16,27,.68);transition:.2s}.drop.drag{border-color:#79f2bd;background:rgba(121,242,189,.07);box-shadow:inset 0 0 35px rgba(121,242,189,.06);transform:scale(1.003)}
+.progress-track{height:7px;border-radius:99px;background:#222c3d;overflow:hidden}.progress-fill{height:100%;width:0;background:linear-gradient(90deg,#79f2bd,#a78bfa);border-radius:99px;transition:width .35s ease;box-shadow:0 0 18px rgba(121,242,189,.4)}
+.stat-card{background:rgba(8,13,22,.68);border:1px solid rgba(130,151,180,.13);border-radius:13px;padding:15px;transition:transform .2s,border-color .2s}.stat-card:hover{transform:translateY(-2px);border-color:rgba(121,242,189,.3)}
+.pulse{animation:pulse 1.8s infinite}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.fade-up{animation:fadeUp .55s ease both}@keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.table-wrap table{border-collapse:collapse;min-width:900px;width:100%;font:11px 'Fira Code',monospace}.table-wrap th{position:sticky;top:0;background:#141d2b;color:#9eabc0;text-align:left;padding:10px;border-bottom:1px solid #2a3549}.table-wrap td{padding:9px 10px;border-bottom:1px solid rgba(130,151,180,.1);white-space:nowrap;color:#cbd5e1}.table-wrap tr:hover td{background:rgba(121,242,189,.035)}
+.status{font-size:12px;color:#91a0b6;white-space:pre-wrap;line-height:1.6}.status.error{color:#ff8f98}.status.success{color:#79f2bd}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#344156;border-radius:9px}
+@media(max-width:640px){.mobile-stack{flex-direction:column;align-items:stretch}.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body class="min-h-screen font-sans antialiased selection:bg-mint/20">
+<main class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-10">
+<header class="mb-10 flex items-center justify-between gap-4 fade-up">
+  <div class="flex items-center gap-3">
+    <div class="grid h-10 w-10 place-items-center rounded-xl border border-mint/20 bg-mint/10 text-mint shadow-glow"><i data-lucide="boxes" class="h-5 w-5"></i></div>
+    <div><div class="text-sm font-extrabold tracking-[.2em]">STOCKPILOT</div><div class="font-mono text-[10px] tracking-[.22em] text-slate-500">FETCHER / DATA ENGINE</div></div>
+  </div>
+  <div class="flex items-center gap-2 rounded-full border border-slate-700/70 bg-slate-900/70 px-3 py-2 text-[11px] text-slate-400"><span class="h-1.5 w-1.5 rounded-full bg-mint shadow-[0_0_10px_#79f2bd]"></span> PRIVATE WORKSPACE <span class="font-mono text-slate-600">v2.0</span></div>
+</header>
+
+<section class="mb-7 grid gap-6 lg:grid-cols-[1.35fr_.65fr] fade-up">
+  <div class="py-2">
+    <div class="mb-4 inline-flex items-center gap-2 rounded-full border border-violet-400/20 bg-violet-400/10 px-3 py-1.5 font-mono text-[10px] tracking-wider text-violet-200"><i data-lucide="sparkles" class="h-3.5 w-3.5"></i> MASTER DATA PIPELINE</div>
+    <h1 class="max-w-2xl text-4xl font-extrabold leading-[1.06] tracking-[-.055em] sm:text-6xl">Your product data.<br><span class="bg-gradient-to-r from-mint via-cyan-200 to-violet-300 bg-clip-text text-transparent">One source of truth.</span></h1>
+    <p class="mt-5 max-w-xl text-sm leading-7 text-slate-400">Validate, reconcile and move large product catalogues into Supabase. Built for barcode integrity, high-volume imports and fast product verification.</p>
+  </div>
+  <div class="glass flex flex-col justify-between rounded-2xl p-5 shadow-glow">
+    <div class="flex items-center justify-between"><span class="field-label mb-0">DATABASE CONNECTION</span><i data-lucide="activity" class="h-4 w-4 text-mint"></i></div>
+    <div class="mt-5 flex items-center gap-3"><div id="dbDot" class="h-2.5 w-2.5 rounded-full bg-slate-600"></div><div><div id="dbStatus" class="text-sm font-semibold">Not checked</div><div id="dbSub" class="mt-1 font-mono text-[10px] text-slate-500">Supabase / REST endpoint</div></div></div>
+    <div class="mt-6 grid grid-cols-[1fr_auto] gap-2">
+      <input id="token" type="password" class="field font-mono" placeholder="Access code" autocomplete="off" inputmode="numeric">
+      <button id="checkDb" type="button" class="btn btn-ghost"><i data-lucide="plug-zap" class="h-4 w-4"></i> Test</button>
+    </div>
+  </div>
 </section>
-<section class="panel" style="margin-top:18px">
-<div class="eyebrow">PRODUCT VERIFICATION</div><h2 style="margin:8px 0 4px;font-size:22px">Find and edit a product</h2>
-<p style="margin:0 0 14px">Search by barcode, Item No or Scale PLU. Confirm the matched record before saving changes.</p>
-<div class="row"><div class="field"><label for="lookupQuery">BARCODE / ITEM NO / SCALE PLU</label><input id="lookupQuery" placeholder="Scan or enter identifier"></div><button id="lookupBtn" type="button">Find product</button></div>
-<div id="productResult" class="status">No product selected.</div>
-<div id="editFields" style="display:none;margin-top:14px">
-<div class="row"><div class="field"><label>PRODUCT NAME</label><input id="editName"></div><div class="field"><label>CLASS</label><input id="editClass"></div></div>
-<div class="row" style="margin-top:10px"><div class="field"><label>COST</label><input id="editCost"></div><div class="field"><label>NET MRP</label><input id="editMrp"></div><div class="field"><label>UNIT</label><input id="editUnit"></div></div>
-<div class="row" style="margin-top:10px"><div class="field"><label>CATEGORY</label><input id="editCategory"></div><div class="field"><label>GROUP</label><input id="editGroup"></div></div>
-<div class="actions"><small id="editId" style="color:var(--muted)"></small><button id="saveProduct" type="button">Save product changes</button></div>
-</div></section>
-<p class="foot">Supabase credentials remain server-side. Never paste a Supabase service-role key into this page.</p>
+
+<section class="glass rounded-2xl p-4 sm:p-6 fade-up">
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div><div class="field-label mb-1">01 / IMPORT CONFIGURATION</div><h2 class="text-lg font-bold tracking-tight">Configure data operation</h2></div>
+    <span class="rounded-lg border border-mint/20 bg-mint/5 px-3 py-1.5 font-mono text-[10px] text-mint">MAX 50K ROWS / REQUEST</span>
+  </div>
+  <div class="grid gap-4 md:grid-cols-3">
+    <div><label class="field-label" for="source">OPERATION MODE</label><select id="source" class="field"><option value="MASTER">Master data import</option><option value="STOCK">Stock-only update</option></select></div>
+    <div><label class="field-label" for="branch">BRANCH / OUTLET ID</label><input id="branch" class="field" value="DEFAULT" placeholder="e.g. SALEM_MALL"></div>
+    <div class="rounded-xl border border-slate-700/60 bg-slate-950/40 p-3"><div class="field-label">IMPORT STRATEGY</div><div id="modeHint" class="text-xs leading-5 text-slate-400">Master import updates product details and initial stock.</div></div>
+  </div>
+
+  <div id="drop" class="drop mt-5 rounded-2xl px-5 py-10 text-center">
+    <div class="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-mint/20 bg-mint/5 text-mint"><i data-lucide="file-up" class="h-6 w-6"></i></div>
+    <div class="text-base font-semibold">Drop your master file here</div>
+    <p class="mt-1 text-xs text-slate-500">CSV, XLSX or XLS · First worksheet is used · Keep barcode columns as text</p>
+    <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
+      <button id="choose" class="btn btn-primary" type="button"><i data-lucide="folder-open" class="h-4 w-4"></i> Browse files</button>
+      <span class="font-mono text-[10px] text-slate-600">OR DRAG & DROP</span>
+      <input id="file" type="file" accept=".csv,.xlsx,.xls" hidden>
+    </div>
+    <div id="filename" class="mt-4 font-mono text-[11px] text-slate-500">No file selected</div>
+  </div>
+
+  <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
+    <div><div id="rows" class="font-mono text-xs text-slate-400">Ready for import · batches of 50,000 rows</div><div class="mt-1 text-[10px] text-slate-600">Review the preview before starting a large import.</div></div>
+    <button id="upload" disabled class="btn btn-primary px-5 py-3"><i data-lucide="cloud-upload" class="h-4 w-4"></i> Upload to Supabase <i data-lucide="arrow-up-right" class="h-3.5 w-3.5"></i></button>
+  </div>
+  <div class="mt-5 progress-track"><div id="progress" class="progress-fill"></div></div>
+  <div class="mt-2 flex justify-between font-mono text-[10px] text-slate-600"><span id="progressLabel">WAITING</span><span id="progressPct">0%</span></div>
+
+  <div id="preview" class="table-wrap mt-5 max-h-72 overflow-auto rounded-xl border border-slate-700/60"></div>
+  <div id="status" class="status mt-4 rounded-xl border border-slate-700/50 bg-slate-950/40 p-3" role="status">Test the database connection, select a file and review the preview.</div>
+
+  <div class="stat-grid mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div class="stat-card"><div class="flex items-center justify-between text-slate-500"><span class="field-label mb-0">ROWS SENT</span><i data-lucide="layers" class="h-4 w-4"></i></div><b id="received" class="mt-3 block font-mono text-2xl font-semibold tracking-tight">0</b></div>
+    <div class="stat-card"><div class="flex items-center justify-between text-slate-500"><span class="field-label mb-0">NEW PRODUCTS</span><i data-lucide="plus-circle" class="h-4 w-4"></i></div><b id="inserted" class="mt-3 block font-mono text-2xl font-semibold tracking-tight text-mint">0</b></div>
+    <div class="stat-card"><div class="flex items-center justify-between text-slate-500"><span class="field-label mb-0">UPDATED</span><i data-lucide="refresh-cw" class="h-4 w-4"></i></div><b id="updated" class="mt-3 block font-mono text-2xl font-semibold tracking-tight">0</b></div>
+    <div class="stat-card"><div class="flex items-center justify-between text-slate-500"><span class="field-label mb-0">ROW ERRORS</span><i data-lucide="alert-triangle" class="h-4 w-4"></i></div><b id="errors" class="mt-3 block font-mono text-2xl font-semibold tracking-tight text-rose-300">0</b></div>
+  </div>
+</section>
+
+<section class="glass mt-5 rounded-2xl p-4 sm:p-6 fade-up">
+  <div class="mb-5 flex items-center gap-3"><div class="grid h-10 w-10 place-items-center rounded-xl border border-violet-400/20 bg-violet-400/10 text-violet-300"><i data-lucide="scan-search" class="h-5 w-5"></i></div><div><div class="field-label mb-1">02 / PRODUCT VERIFICATION</div><h2 class="text-lg font-bold">Find and edit a product</h2></div></div>
+  <p class="mb-4 text-xs text-slate-500">Search using Item Barcode or Item No. Verify the matched product and edit its master fields.</p>
+  <div class="flex flex-col gap-2 sm:flex-row"><input id="lookupQuery" class="field font-mono" placeholder="Scan or enter barcode / Item No"><button id="lookupBtn" type="button" class="btn btn-ghost shrink-0"><i data-lucide="search" class="h-4 w-4"></i> Find product</button></div>
+  <div id="productResult" class="status mt-4 rounded-xl border border-slate-700/50 bg-slate-950/40 p-3">No product selected.</div>
+  <div id="editFields" style="display:none" class="mt-5">
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div><label class="field-label">ITEM NAME</label><input id="editName" class="field"></div>
+      <div><label class="field-label">CLASS</label><input id="editClass" class="field"></div>
+      <div><label class="field-label">COST</label><input id="editCost" class="field font-mono"></div>
+      <div><label class="field-label">SALES (INC VAT)</label><input id="editMrp" class="field font-mono"></div>
+      <div><label class="field-label">WAC</label><input id="editWac" class="field font-mono"></div>
+      <div><label class="field-label">UNIT</label><input id="editUnit" class="field"></div>
+      <div><label class="field-label">CATEGORY</label><input id="editCategory" class="field"></div>
+      <div><label class="field-label">GROUP</label><input id="editGroup" class="field"></div>
+    </div>
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-3"><small id="editId" class="font-mono text-[10px] text-slate-600"></small><button id="saveProduct" type="button" class="btn btn-primary"><i data-lucide="save" class="h-4 w-4"></i> Save product changes</button></div>
+  </div>
+</section>
+<footer class="flex flex-wrap items-center justify-between gap-3 py-7 text-[10px] text-slate-600"><span>STOCKPILOT / FETCHER · PRIVATE DATA PIPELINE</span><span class="font-mono">SUPABASE CREDENTIALS STAY SERVER-SIDE</span></footer>
 </main>
 <script>
 const $=id=>document.getElementById(id);let workbookRows=[],fileName='';
-async function checkDatabase(){const code=$('token').value.trim();const badge=$('dbStatus');if(!code){badge.textContent='● Enter access code';badge.style.color='var(--danger)';return}badge.textContent='● Checking…';badge.style.color='var(--muted)';try{const res=await fetch('/api/health',{headers:{'Authorization':'Bearer '+code}});const data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'Connection failed');badge.textContent='● Connected to Supabase';badge.style.color='var(--accent)';}catch(err){badge.textContent='● Not connected';badge.style.color='var(--danger)';setStatus(err.message,true)}}
+if(window.lucide)lucide.createIcons();
+function setStatus(message,error=false,success=false){$('status').textContent=message;$('status').className='status mt-4 rounded-xl border p-3 '+(error?'error border-rose-400/20 bg-rose-400/5':success?'success border-mint/20 bg-mint/5':'border-slate-700/50 bg-slate-950/40')}
+async function checkDatabase(){const code=$('token').value.trim();const badge=$('dbStatus'),dot=$('dbDot');if(!code){badge.textContent='Access code required';dot.className='h-2.5 w-2.5 rounded-full bg-rose-400';return}badge.textContent='Checking connection…';dot.className='h-2.5 w-2.5 rounded-full bg-amber-300 pulse';try{const res=await fetch('/api/health',{headers:{'Authorization':'Bearer '+code}});const text=await res.text();let data;try{data=JSON.parse(text)}catch{throw new Error('Non-JSON response · HTTP '+res.status+' · '+text.slice(0,160))}if(!res.ok||!data.ok)throw new Error(data.error||'Connection failed');badge.textContent='Connected to Supabase';$('dbSub').textContent='ItemMaster table is reachable';dot.className='h-2.5 w-2.5 rounded-full bg-mint shadow-[0_0_12px_#79f2bd]'}catch(err){badge.textContent='Connection failed';$('dbSub').textContent=err.message;dot.className='h-2.5 w-2.5 rounded-full bg-rose-400';setStatus(err.message,true)}}
 $('checkDb').onclick=checkDatabase;
-function setStatus(message,error=false){$('status').textContent=message;$('status').className='status'+(error?' error':'')}
-function parseFile(file){fileName=file.name;$('filename').textContent=file.name;$('upload').disabled=true;const reader=new FileReader();reader.onload=e=>{try{let rows;if(file.name.toLowerCase().endsWith('.csv')){const wb=XLSX.read(e.target.result,{type:'string',raw:true});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false});}else{const wb=XLSX.read(e.target.result,{type:'array',raw:false});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false});}workbookRows=rows;$('rows').textContent=rows.length.toLocaleString()+' data rows detected';$('upload').disabled=!rows.length;renderPreview();setStatus('File ready. First worksheet will be imported.');}catch(err){setStatus('Could not read file: '+err.message,true)}};if(file.name.toLowerCase().endsWith('.csv'))reader.readAsText(file);else reader.readAsArrayBuffer(file)}
+function parseFile(file){fileName=file.name;$('filename').textContent=file.name;$('upload').disabled=true;const reader=new FileReader();reader.onload=e=>{try{let rows;if(file.name.toLowerCase().endsWith('.csv')){const wb=XLSX.read(e.target.result,{type:'string',raw:true});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false})}else{const wb=XLSX.read(e.target.result,{type:'array',raw:false,cellText:true,cellDates:false});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false})}workbookRows=rows;$('rows').textContent=rows.length.toLocaleString()+' data rows detected';$('upload').disabled=!rows.length;renderPreview();setStatus('File parsed. Review the first rows and confirm the columns before uploading.',false,true)}catch(err){setStatus('Could not read file: '+err.message,true)}};if(file.name.toLowerCase().endsWith('.csv'))reader.readAsText(file);else reader.readAsArrayBuffer(file)}
 $('choose').onclick=()=>$('file').click();$('file').onchange=e=>e.target.files[0]&&parseFile(e.target.files[0]);
-function renderPreview(){const mode=$('source').value;const cols=workbookRows.length?Object.keys(workbookRows[0]):[];const show=workbookRows.slice(0,5);$('preview').innerHTML='<div style="font-size:12px;color:var(--muted);margin-bottom:6px">Preview · first 5 rows · identifiers are sanitized before upload</div><table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr>'+cols.map(c=>'<th style="text-align:left;padding:7px;border-bottom:1px solid var(--line)">'+escapeHtml(c)+'</th>').join('')+'</tr></thead><tbody>'+show.map(r=>'<tr>'+cols.map(c=>'<td style="padding:7px;border-bottom:1px solid var(--line);white-space:nowrap">'+escapeHtml(String(r[c]??''))+'</td>').join('')+'</tr>').join('')+'</tbody></table>'; $('modeHint').textContent=mode==='STOCK'?'Stock-only mode: matches existing products and updates quantities only. Unknown products are reported, never created.':'Master mode: imports product details, identifiers and any supplied initial stock.'}function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}$('source').onchange=renderPreview;
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderPreview(){const cols=workbookRows.length?Object.keys(workbookRows[0]):[];const show=workbookRows.slice(0,5);$('preview').innerHTML='<div class="bg-slate-900/80 px-3 py-2 font-mono text-[10px] text-slate-500">FILE PREVIEW / FIRST 5 ROWS / '+cols.length+' COLUMNS</div><table><thead><tr>'+cols.map(c=>'<th>'+escapeHtml(c)+'</th>').join('')+'</tr></thead><tbody>'+show.map(r=>'<tr>'+cols.map(c=>'<td>'+escapeHtml(String(r[c]??''))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';$('modeHint').textContent=$('source').value==='STOCK'?'Stock-only mode: matches existing products and updates quantities only. Unknown products are reported, never created.':'Master mode: imports product details, identifiers and any supplied initial stock.'}
+$('source').onchange=renderPreview;
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};drop.ondragleave=()=>drop.classList.remove('drag');drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');const f=e.dataTransfer.files[0];if(f)parseFile(f)};
-$('upload').onclick=async()=>{const token=$('token').value.trim();if(!token){setStatus('Enter your admin token first.',true);return}if(!workbookRows.length)return;const btn=$('upload');btn.disabled=true;let totals={received:0,inserted:0,updated:0,errors:0};const batchSize=50000;try{for(let offset=0;offset<workbookRows.length;offset+=batchSize){const rows=workbookRows.slice(offset,offset+batchSize);const endpoint=$('source').value==='STOCK'?'/api/stock/batch':'/api/import/batch';const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({rows,offset,source:fileName,branchId:$('branch').value.trim()||'DEFAULT'})});const responseText=await res.text();let data;try{data=JSON.parse(responseText)}catch(parseError){const preview=responseText.slice(0,500).replace(/\s+/g,' ');throw new Error('API returned non-JSON response (HTTP '+res.status+', '+(res.headers.get('content-type')||'unknown content type')+'). Response: '+preview)}if(!res.ok)throw new Error(data.error||'Batch failed (HTTP '+res.status+')');totals.received+=data.received;totals.inserted+=data.inserted||0;totals.updated+=data.updated||data.stock_updated||0;totals.errors+=data.errors?.length||0;$('received').textContent=totals.received.toLocaleString();$('inserted').textContent=totals.inserted.toLocaleString();$('updated').textContent=totals.updated.toLocaleString();$('errors').textContent=totals.errors.toLocaleString();$('progress').style.width=Math.round(Math.min(offset+rows.length,workbookRows.length)/workbookRows.length*100)+'%';setStatus('Importing '+Math.min(offset+rows.length,workbookRows.length).toLocaleString()+' / '+workbookRows.length.toLocaleString()+' rows'+(data.errors?.length?'\nLatest batch errors: '+data.errors.slice(0,3).map(x=>'Row '+x.row+': '+(x.reason||x.message)).join(' | '):''));}setStatus(($('source').value==='STOCK'?'Stock update':'Master import')+' completed. '+totals.received.toLocaleString()+' rows processed. '+totals.errors+' errors.');}catch(err){setStatus('Import stopped: '+err.message,true)}finally{btn.disabled=false}};
-
+$('upload').onclick=async()=>{const token=$('token').value.trim();if(!token){setStatus('Enter your access code first.',true);return}if(!workbookRows.length)return;const btn=$('upload');btn.disabled=true;let totals={received:0,inserted:0,updated:0,errors:0};const batchSize=50000;try{for(let offset=0;offset<workbookRows.length;offset+=batchSize){const rows=workbookRows.slice(offset,offset+batchSize);const endpoint=$('source').value==='STOCK'?'/api/stock/batch':'/api/import/batch';const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({rows,offset,source:fileName,branchId:$('branch').value.trim()||'DEFAULT'})});const responseText=await res.text();let data;try{data=JSON.parse(responseText)}catch{throw new Error('API returned non-JSON response (HTTP '+res.status+', '+(res.headers.get('content-type')||'unknown content type')+'). '+responseText.slice(0,300).replace(/\s+/g,' '))}if(!res.ok)throw new Error(data.error||'Batch failed (HTTP '+res.status+')');totals.received+=data.received||0;totals.inserted+=data.inserted||0;totals.updated+=data.updated||data.stock_updated||0;totals.errors+=data.errors?.length||0;$('received').textContent=totals.received.toLocaleString();$('inserted').textContent=totals.inserted.toLocaleString();$('updated').textContent=totals.updated.toLocaleString();$('errors').textContent=totals.errors.toLocaleString();const pct=Math.round(Math.min(offset+rows.length,workbookRows.length)/workbookRows.length*100);$('progress').style.width=pct+'%';$('progressPct').textContent=pct+'%';$('progressLabel').textContent='PROCESSING / '+Math.min(offset+rows.length,workbookRows.length).toLocaleString()+' OF '+workbookRows.length.toLocaleString();setStatus('Importing '+Math.min(offset+rows.length,workbookRows.length).toLocaleString()+' / '+workbookRows.length.toLocaleString()+' rows'+(data.errors?.length?'\nLatest batch errors: '+data.errors.slice(0,3).map(x=>'Row '+x.row+': '+(x.reason||x.message)).join(' | '):''));}setStatus(($('source').value==='STOCK'?'Stock update':'Master import')+' completed. '+totals.received.toLocaleString()+' rows processed. '+totals.errors+' errors.',false,true);$('progressLabel').textContent='COMPLETE'}catch(err){setStatus('Import stopped: '+err.message,true)}finally{btn.disabled=false}};
 let selectedProductId=null;
-$('lookupBtn').onclick=async()=>{const q=$('lookupQuery').value.trim();if(!q){$('productResult').textContent='Enter an identifier first.';return}try{const r=await fetch('/api/lookup?q='+encodeURIComponent(q),{headers:{'Authorization':'Bearer '+$('token').value.trim()}});const d=await r.json();if(!r.ok)throw new Error(d.error||'Lookup failed');if(!d.found){selectedProductId=null;$('editFields').style.display='none';$('productResult').textContent='No matching product found.';return}const p=d.product;selectedProductId=p.id;$('productResult').textContent='Matched '+d.identifierType+': '+d.identifier+' · '+(p.item_name||'Unnamed product');$('editId').textContent='Product ID: '+p.id;$('editName').value=p.item_name||'';$('editClass').value=p.item_class||'';$('editCost').value=p.cost??'';$('editMrp').value=p.net_mrp??'';$('editUnit').value=p.unit||'';$('editCategory').value=p.category||'';$('editGroup').value=p.product_group||'';$('editFields').style.display='block'}catch(e){$('productResult').textContent=e.message}};
-$('saveProduct').onclick=async()=>{if(!selectedProductId)return;const code=$('token').value.trim();try{const r=await fetch('/api/product/update',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+code},body:JSON.stringify({productId:selectedProductId,itemName:$('editName').value,itemClass:$('editClass').value,cost:$('editCost').value||null,netMrp:$('editMrp').value||null,unit:$('editUnit').value,category:$('editCategory').value,productGroup:$('editGroup').value})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Save failed');$('productResult').textContent='Product changes saved.'}catch(e){$('productResult').textContent='Could not save: '+e.message}};
-</script></body></html>
+$('lookupBtn').onclick=async()=>{const q=$('lookupQuery').value.trim();if(!q){$('productResult').textContent='Enter an identifier first.';return}try{const r=await fetch('/api/lookup?q='+encodeURIComponent(q),{headers:{'Authorization':'Bearer '+$('token').value.trim()}});const d=await r.json();if(!r.ok)throw new Error(d.error||'Lookup failed');if(!d.found){selectedProductId=null;$('editFields').style.display='none';$('productResult').textContent='No matching product found.';return}const p=d.product;selectedProductId=p.id;$('productResult').textContent='Matched '+d.identifierType+': '+d.identifier+' · '+(p.item_name||'Unnamed product');$('editId').textContent='PRODUCT ID / '+p.id;$('editName').value=p.item_name||'';$('editClass').value=p.item_class||'';$('editCost').value=p.cost??'';$('editMrp').value=p.sales_inc_vat??p.net_mrp??'';$('editWac').value=p.wac??'';$('editUnit').value=p.unit||'';$('editCategory').value=p.category||'';$('editGroup').value=p.product_group||'';$('editFields').style.display='block'}catch(e){$('productResult').textContent=e.message}};
+$('saveProduct').onclick=async()=>{if(!selectedProductId)return;const code=$('token').value.trim();try{const r=await fetch('/api/product/update',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+code},body:JSON.stringify({productId:selectedProductId,itemName:$('editName').value,itemClass:$('editClass').value,cost:$('editCost').value||null,salesIncVat:$('editMrp').value||null,wac:$('editWac').value||null,unit:$('editUnit').value,category:$('editCategory').value,productGroup:$('editGroup').value})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Save failed');$('productResult').textContent='Product changes saved.'}catch(e){$('productResult').textContent='Could not save: '+e.message}};
+</script>
+</body></html>
