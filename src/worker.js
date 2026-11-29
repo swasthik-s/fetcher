@@ -99,7 +99,7 @@ async function api(request, env) {
           error: bodyText.slice(0, 1800) || upstream.statusText || 'Supabase returned an empty error response'
         }, 502);
       }
-      return response({ ok: true, database: 'connected', check: 'products table readable' });
+      return response({ ok: true, database: 'connected', check: 'itemmaster table readable' });
     }
     if (url.pathname === '/api/import/batch' && request.method === 'POST') {
       const body = await request.json();
