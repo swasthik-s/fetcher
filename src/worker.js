@@ -53,8 +53,7 @@ async function runBatch(env, body) {
   const { data, error } = await supabase.rpc('import_itemmaster_batch', {
     p_rows: mappedRows,
     p_source: clean(body.source) || 'MANUAL_UPLOAD',
-    p_offset: Number(body.offset || 0),
-    p_branch_id: clean(body.branchId) || 'DEFAULT'
+    p_offset: Number(body.offset || 0)
   });
   if (error) throw new Error('Supabase batch import failed: ' + error.message);
   return data;
