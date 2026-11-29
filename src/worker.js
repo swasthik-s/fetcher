@@ -34,6 +34,8 @@ function mapRow(row) {
     itemClass: pick('Class', 'Item Class'),
     stock: pick('Stock', 'System Stock', 'Qty', 'Quantity'),
     netMrp: pick('Net MRP2', 'Net MRP', 'MRP'),
+    salesIncVat: pick('Sales (Inc VAT)', 'Sales Inc VAT', 'Sales'),
+    wac: pick('WAC', 'Weighted Average Cost'),
     cost: pick('Cost', 'Unit Cost', 'Purchase Cost'),
     unit: pick('Unit', 'UOM', 'Base Unit'),
     category: pick('Category'),
