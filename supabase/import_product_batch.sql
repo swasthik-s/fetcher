@@ -73,6 +73,8 @@ $fn$;
 
 alter table public.products add column if not exists item_class text;
 alter table public.products add column if not exists net_mrp numeric(14,4);
+alter table public.products add column if not exists sales_inc_vat numeric(14,4);
+alter table public.products add column if not exists wac numeric(14,4);
 alter table public.products add column if not exists category text;
 alter table public.products add column if not exists product_group text;
 
@@ -109,6 +111,8 @@ declare
   v_group text;
   v_cost numeric(14,4);
   v_net_mrp numeric(14,4);
+  v_sales_inc_vat numeric(14,4);
+  v_wac numeric(14,4);
   v_stock numeric(18,4);
   v_unit text;
   v_product_id uuid;
@@ -142,6 +146,8 @@ begin
       v_unit := nullif(btrim(r->>'unit'),'');
       v_cost := case when nullif(btrim(r->>'cost'),'') is null then null else public.parse_import_numeric(r->>'cost')::numeric(14,4) end;
       v_net_mrp := case when nullif(btrim(r->>'netMrp'),'') is null then null else public.parse_import_numeric(r->>'netMrp')::numeric(14,4) end;
+      v_sales_inc_vat := case when nullif(btrim(r->>'salesIncVat'),'') is null then null else public.parse_import_numeric(r->>'salesIncVat')::numeric(14,4) end;
+      v_wac := case when nullif(btrim(r->>'wac'),'') is null then null else public.parse_import_numeric(r->>'wac')::numeric(14,4) end;
       v_stock := case when nullif(btrim(r->>'stock'),'') is null then null else public.parse_import_numeric(r->>'stock')::numeric(18,4) end;
 
       if v_item_no is null and v_barcode is null and v_scale_plu is null then
@@ -159,8 +165,8 @@ begin
       if v_match_count > 1 then
         raise exception 'Provided identifiers already belong to different products';
       elsif v_match_count = 0 then
-        insert into public.products(item_name,item_class,net_mrp,category,product_group,cost,unit,source,source_updated_at,updated_at)
-        values(v_name,v_class,v_net_mrp,v_category,v_group,v_cost,v_unit,coalesce(p_source,'ITEMMASTER'),now(),now())
+        insert into public.products(item_name,item_class,net_mrp,sales_inc_vat,wac,category,product_group,cost,unit,source,source_updated_at,updated_at)
+        values(v_name,v_class,v_net_mrp,v_sales_inc_vat,v_wac,v_category,v_group,v_cost,v_unit,coalesce(p_source,'ITEMMASTER'),now(),now())
         returning id into v_product_id;
         v_inserted := v_inserted + 1;
       else
@@ -168,6 +174,8 @@ begin
         set item_name=coalesce(v_name,item_name),
             item_class=coalesce(v_class,item_class),
             net_mrp=coalesce(v_net_mrp,net_mrp),
+            sales_inc_vat=coalesce(v_sales_inc_vat,sales_inc_vat),
+            wac=coalesce(v_wac,wac),
             category=coalesce(v_category,category),
             product_group=coalesce(v_group,product_group),
             cost=coalesce(v_cost,cost),
