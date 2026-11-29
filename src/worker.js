@@ -28,12 +28,10 @@ function mapRow(row) {
   };
   return {
     itemNo: cleanIdentifier(pick('Item No', 'ItemNo', 'Item Number', 'SKU')),
-    barcode: cleanIdentifier(pick('Item Barcode', 'Barcode', 'EAN', 'UPC')),
-    scalePlu: cleanIdentifier(pick('Scale Item No', 'Scale ItemNo', 'PLU', 'Scale PLU')),
-    name: pick('Item Name', 'ItemName', 'Title', 'Description', 'Product Name'),
+    itemBarcode: cleanIdentifier(pick('Item Barcode', 'Barcode', 'EAN', 'UPC')),
+    itemName: pick('Item Name', 'ItemName', 'Title', 'Description', 'Product Name'),
     itemClass: pick('Class', 'Item Class'),
     stock: pick('Stock', 'System Stock', 'Qty', 'Quantity'),
-    netMrp: pick('Net MRP2', 'Net MRP', 'MRP'),
     salesIncVat: pick('Sales (Inc VAT)', 'Sales Inc VAT', 'Sales'),
     wac: pick('WAC', 'Weighted Average Cost'),
     cost: pick('Cost', 'Unit Cost', 'Purchase Cost'),
@@ -52,7 +50,7 @@ async function runBatch(env, body) {
   if (!rows.length || rows.length > 1000) throw new Error('Batch must contain 1–1,000 rows.');
   const supabase = db(env);
   const mappedRows = rows.map(mapRow);
-  const { data, error } = await supabase.rpc('import_product_batch', {
+  const { data, error } = await supabase.rpc('import_itemmaster_batch', {
     p_rows: mappedRows,
     p_source: clean(body.source) || 'MANUAL_UPLOAD',
     p_offset: Number(body.offset || 0),
@@ -86,7 +84,7 @@ async function api(request, env) {
       catch { return response({ ok: false, stage: 'configuration', error: 'SUPABASE_URL is not a valid URL.' }, 503); }
       let upstream;
       try {
-        upstream = await fetch(baseUrl + '/rest/v1/products?select=id&limit=1', {
+        upstream = await fetch(baseUrl + '/rest/v1/itemmaster?select=id&limit=1', {
           method: 'GET',
           headers: { apikey: supabaseKey, Accept: 'application/json' }
         });
@@ -113,29 +111,24 @@ async function api(request, env) {
       const rows = Array.isArray(body.rows) ? body.rows : [];
       if (!rows.length || rows.length > 1000) throw new Error('Batch must contain 1–1,000 rows.');
       const mapped = rows.map(mapRow);
-      const { data, error } = await db(env).rpc('update_stock_batch', { p_rows: mapped, p_branch_id: clean(body.branchId) || 'DEFAULT', p_source: clean(body.source) || 'STOCK_UPLOAD', p_offset: Number(body.offset || 0) });
+      const { data, error } = await db(env).rpc('update_itemmaster_stock_batch', { p_rows: mapped, p_offset: Number(body.offset || 0) });
       if (error) throw new Error('Stock update failed: ' + error.message);
       return response(data);
     }
     if (url.pathname === '/api/product/update' && request.method === 'POST') {
       const body = await request.json();
-      const { data, error } = await db(env).rpc('update_product_record', { p_product_id: body.productId, p_item_name: body.itemName ?? null, p_item_class: body.itemClass ?? null, p_cost: body.cost ?? null, p_net_mrp: body.netMrp ?? null, p_unit: body.unit ?? null, p_category: body.category ?? null, p_product_group: body.productGroup ?? null });
-      if (error) throw new Error('Product update failed: ' + error.message);
+      const { data, error } = await db(env).rpc('update_itemmaster_record', { p_id: body.productId, p_item_name: body.itemName ?? null, p_class: body.itemClass ?? null, p_cost: body.cost ?? null, p_sales_inc_vat: body.salesIncVat ?? body.netMrp ?? null, p_wac: body.wac ?? null, p_unit: body.unit ?? null, p_category: body.category ?? null, p_group: body.productGroup ?? null });
+      if (error) throw new Error('ItemMaster update failed: ' + error.message);
       return response(data);
     }
     if (url.pathname === '/api/lookup' && request.method === 'GET') {
       const q = cleanIdentifier(url.searchParams.get('q')).toUpperCase();
       if (!q) return response({ error: 'Missing q parameter' }, 400);
-      const supabase = db(env);
-      const types = ['ITEM_NO', 'BARCODE', 'SCALE_PLU'];
-      for (const type of types) {
-        const { data, error } = await supabase.from('product_identifiers')
-          .select('identifier_type,identifier_value,products(id,item_name,item_class,cost,net_mrp,unit,category,product_group)')
-          .eq('identifier_type', type).eq('normalized_value', q).maybeSingle();
-        if (error) throw error;
-        if (data) return response({ found: true, identifier: data.identifier_value, identifierType: data.identifier_type, product: data.products });
-      }
-      return response({ found: false });
+      const { data, error } = await db(env).rpc('lookup_itemmaster', { p_identifier: q });
+      if (error) throw new Error('ItemMaster lookup failed: ' + error.message);
+      if (!data?.found) return response({ found: false });
+      const p = data.product;
+      return response({ found: true, identifier: q, identifierType: p.item_no && p.item_no.toUpperCase() === q ? 'ITEM_NO' : 'BARCODE', product: { id: p.id, item_name: p.item_name, item_class: p.class, cost: p.cost, net_mrp: p.sales_inc_vat, unit: p.unit, category: p.category, product_group: p.product_group, sales_inc_vat: p.sales_inc_vat, wac: p.wac, item_no: p.item_no, item_barcode: p.item_barcode } });
     }
     return response({ error: 'Not found' }, 404);
   } catch (error) {
