@@ -273,7 +273,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 begin
   update public.itemmaster set
     item_name=coalesce(p_item_name,item_name),
