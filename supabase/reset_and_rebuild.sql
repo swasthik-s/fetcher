@@ -87,7 +87,7 @@ create table public.import_errors (
 create or replace function public.parse_import_numeric(p_value text)
 returns numeric
 language plpgsql immutable
-as $fn$
+as $$fn$
 declare
   s text := btrim(coalesce(p_value,''));
   decimal_pos integer;
@@ -289,7 +289,7 @@ begin
   if not found then raise exception 'ItemMaster record not found'; end if;
   return jsonb_build_object('updated',true,'id',p_id);
 end;
-$;
+$$;
 
 revoke all on function public.import_itemmaster_batch(jsonb,text,integer) from public,anon,authenticated;
 revoke all on function public.update_itemmaster_stock_batch(jsonb,integer) from public,anon,authenticated;
